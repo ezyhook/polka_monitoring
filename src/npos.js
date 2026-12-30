@@ -64,6 +64,7 @@ function seqPhragmen(targets, voters, toElect, { balancingIterations = 10, toler
     if (best === null) break;
 
     best.elected = true;
+    best.round = round;
     elected.push(best);
     for (const [vi, ei] of best.edges) {
       const v = vs[vi];
@@ -89,7 +90,7 @@ function seqPhragmen(targets, voters, toElect, { balancingIterations = 10, toler
   }
 
   const winners = elected
-    .map(c => ({ id: c.id, support: c.backed }))
+    .map(c => ({ id: c.id, support: c.backed, round: c.round }))
     .sort((a, b) => b.support - a.support);
 
   return {

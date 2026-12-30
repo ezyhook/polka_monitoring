@@ -580,12 +580,11 @@ class Notifier {
           clusterNote(p.cluster) +
           `━━━━━━━━━━━━━━━━━━━━━\n`;
       }
-      const needed = p.marginal - (p.stake || 0);
       return head +
         `  ${EMOJI.inactive} <b>NOT ELECTED</b>` + (p.waitRank != null ? ` — waiting #${p.waitRank} by approval stake` : '') + `\n` +
         `  Approval stake: <b>${fmt(p.stake)}</b>\n` +
         `  Last elected:   <b>${fmt(p.marginal)}</b>\n` +
-        `  Short by:       <b>≈${fmt(needed > 0 ? needed : 0)}</b>\n` +
+        (p.seatNeeded != null ? `  Would enter at: <b>seat #${p.seatNeeded}</b> (${p.seatNeeded - p.total} short)\n` : '') +
         `━━━━━━━━━━━━━━━━━━━━━\n`;
     };
 

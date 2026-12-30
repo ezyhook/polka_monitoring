@@ -253,8 +253,11 @@ async function eraBackers(api, era, validatorAddress) {
  *   exclusive — we are their only valid target: 100% to us in every election.
  * (Not "gave us 100% this era": the election solution is sparse — ~99% of all
  * nominators back exactly one validator per era — so that says nothing.)
+ *
+ * exclusiveNow — { ids, total } counted from current nominations: the exported
+ * exposure lags one era, so a nominator who submitted this era is missing from it.
  */
-function anchorsFrom(backers) {
+function anchorsFrom(backers, exclusiveNow = null) {
   const all = backers
     .sort((a, b) => b.weight - a.weight)
     .map(b => ({
@@ -263,15 +266,15 @@ function anchorsFrom(backers) {
       targets:   b.targets,
       nominated: b.nominated ?? b.targets,
       effective: b.weight,
-      exclusive: b.targets === 1,
+      exclusive: exclusiveNow ? exclusiveNow.ids.has(b.addr) : b.targets === 1,
     }));
   const sum = (list) => list.reduce((s, n) => s + n.effective, 0);
   const exclusive = all.filter(n => n.exclusive);
   return {
     myAnchors:      all.slice(0, 10),
     backerCount:    all.length,
-    exclusiveCount: exclusive.length,
-    exclusiveTotal: sum(exclusive),
+    exclusiveCount: exclusiveNow ? exclusiveNow.ids.size : exclusive.length,
+    exclusiveTotal: exclusiveNow ? exclusiveNow.total : sum(exclusive),
   };
 }
 
@@ -286,12 +289,17 @@ function simulate(inputs, validatorAddress, desired, source, era) {
   const isSelf   = (v) => v.targets.length === 1 && v.targets[0] === v.id;
   const noms     = inputs.voters.filter(v => !isSelf(v));
 
-  let waitRank = null;
+  let waitRank = null, seatNeeded = null;
   if (idx < 0) {
     const elected = new Set(r.winners.map(w => w.id));
     const waiting = inputs.targets.filter(t => !elected.has(t)).sort((a, b) => r.approval(b) - r.approval(a));
     const wi = waiting.indexOf(validatorAddress);
     waitRank = wi >= 0 ? wi + 1 : null;
+    // Seat at which the sequential phase would elect us: the first `desired`
+    // rounds are the same whatever `toElect` is, so run a bit further.
+    const ext = seqPhragmen(inputs.targets, inputs.voters, Math.min(inputs.targets.length, desired + 100), { balancingIterations: 0 });
+    const me  = ext.winners.find(w => w.id === validatorAddress);
+    seatNeeded = me ? me.round + 1 : null;
   }
 
   const projection = {
@@ -303,6 +311,7 @@ function simulate(inputs, validatorAddress, desired, source, era) {
     marginal:   marginal ? marginal.support : 0,
     total:      r.winners.length,
     waitRank,
+    seatNeeded,
     nominators: noms.length,
     avgTargets: noms.length > 0 ? noms.reduce((s, v) => s + v.targets.length, 0) / noms.length : null,
   };
@@ -352,7 +361,7 @@ async function analyzeSlotPosition(api, validatorAddress, forceRefresh = false) 
   // Active era — real on-chain data
   const now = await eraStatus(api, era, validatorAddress);
 
-  let next = null, forecast = null, backers = [];
+  let next = null, forecast = null, backers = [], exclusiveNow = null;
 
   // Next era: exact if already elected and exported
   if (plannedEra > era) {
@@ -385,6 +394,13 @@ async function analyzeSlotPosition(api, validatorAddress, forceRefresh = false) 
     // Next era is final — forecast the election after it from current state
     const inputs = await currentStateInputs(api, forceRefresh);
     forecast = simulate(inputs, validatorAddress, maxSlots, 'simulation', plannedEra + 1).projection;
+    // Exclusive from current nominations, not the exposure: it lags one era.
+    exclusiveNow = { ids: new Set(), total: 0 };
+    for (const v of inputs.voters) {
+      if (v.id === validatorAddress || !(v.stake > 0)) continue;
+      const valid = v.targets.filter(t => validatorSet.has(t));
+      if (valid.length === 1 && valid[0] === validatorAddress) { exclusiveNow.ids.add(v.id); exclusiveNow.total += v.stake; }
+    }
   } else {
     // Next era not final yet: official snapshot if complete, else current state
     const snap = await loadElectionSnapshot(api).catch((e) => {
@@ -406,9 +422,9 @@ async function analyzeSlotPosition(api, validatorAddress, forceRefresh = false) 
     era, plannedEra, sessionIdx, maxSlots, candidates,
     isActive: now.isActive, eraTotal: now.total, eraRank: now.rank, eraBuffer: now.buffer, eraCluster: now.cluster,
     next, forecast,
-    ...anchorsFrom(backers),
+    ...anchorsFrom(backers, exclusiveNow),
     elapsed,
   };
 }
 
-module.exports = { analyzeSlotPosition, clearCache, fmt, toFloat, loadVoters, loadElectionSnapshot, maxElectingVoters, simulate };
+module.exports = { analyzeSlotPosition, clearCache, fmt, toFloat, loadVoters, loadElectionSnapshot, maxElectingVoters, simulate, anchorsFrom };
