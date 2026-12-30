@@ -10,7 +10,7 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
-    "@polkadot/api": "^14.0.0",
+    "@polkadot/api": "^17.0.2",
     "dotenv": "^16.0.0",
     "level": "^8.0.0",
     "node-telegram-bot-api": "^0.64.0"
